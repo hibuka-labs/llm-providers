@@ -107,7 +107,7 @@ jobs:
     name: platform primitive gate
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - name: no hand-rolled HOME/USERPROFILE lookups
         run: |
           if grep -rnE --include='*.rs' --exclude-dir=target --exclude-dir=.git 'env::var(_os)?\("(HOME|USERPROFILE)"\)' .; then
