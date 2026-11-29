@@ -7,6 +7,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **Endpoint presets (experimental / not live-tested).** `endpoint_presets` is a
+  data table — `name → base_url + the API-key environment variable + the
+  recommended model` — so a product can offer "pick DeepSeek, never copy a URL";
+  adding a provider is one row, no branches. The head two rows are the
+  OpenAI-compatible variants: **Gemini** (`…/v1beta/openai`) and **Azure
+  OpenAI** (the deployment-shaped URL, with the model → deployment mapping
+  spelled out — the deployment name is not the model name).
+- **Gemini difference profile** (`model_registry::gemini`): brand profiles plus
+  the usage-field alias table the wire parser normalizes with — the OpenAI
+  `usage` spelling and the native `usageMetadata` one both parse. The
+  system-instruction and tool-schema dialect differences are documented there;
+  their fixes are trigger-gated (a live account / a real schema 400).
+- **Azure endpoint profile** (`model_registry::azure`): the deployment-shaped
+  chat URL (`…/openai/deployments/{deployment}/chat/completions?api-version=…`,
+  default GA version, base_url override wins) and `api-key` authentication
+  instead of `Authorization: Bearer`. Entra ID / OAuth is out of scope.
+
+### Fixed
+- **A base_url that already names its API version is no longer
+  double-versioned.** `…/v1beta/openai` (the Gemini-compatible shape) used to
+  get a spurious `/v1` inserted; now only a base with no version segment of its
+  own gets one.
+
 ## [0.3.1] - 2026-11-27
 
 ### Changed

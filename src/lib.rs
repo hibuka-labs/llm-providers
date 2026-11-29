@@ -25,6 +25,7 @@
 //! # }
 //! ```
 
+pub mod endpoint_presets;
 pub mod factory;
 pub mod generic;
 pub mod model_registry;

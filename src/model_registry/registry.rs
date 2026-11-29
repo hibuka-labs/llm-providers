@@ -60,12 +60,16 @@ impl ModelRegistry {
         for (name, profile) in super::qwen::profiles() {
             profiles.insert(name.to_string(), profile);
         }
+        for (name, profile) in super::gemini::profiles() {
+            profiles.insert(name.to_string(), profile);
+        }
 
         brand_prefixes.extend(super::gpt::brand_prefixes());
         brand_prefixes.extend(super::anthropic::brand_prefixes());
         brand_prefixes.extend(super::deepseek::brand_prefixes());
         brand_prefixes.extend(super::mimo::brand_prefixes());
         brand_prefixes.extend(super::qwen::brand_prefixes());
+        brand_prefixes.extend(super::gemini::brand_prefixes());
 
         Self {
             profiles,
@@ -203,7 +207,7 @@ impl ModelRegistry {
     /// Rejects:
     /// - `https://notanthropic.com/...` (different domain)
     /// - `https://anthropic.com.evil.com/...` (domain is only a prefix)
-    fn domain_matches(url: &str, domain: &str) -> bool {
+    pub(crate) fn domain_matches(url: &str, domain: &str) -> bool {
         // Extract the host portion from the URL (between `://` and first `/`, `:`, `?`, `#`)
         let host_start = url.find("://").map(|p| p + 3);
         let host_start = match host_start {
@@ -412,6 +416,29 @@ mod tests {
             None,
         );
         assert_eq!(profile.protocol, Protocol::Anthropic);
+    }
+
+    #[test]
+    fn lookup_gemini_openai_compat() {
+        // Gemini behind its OpenAI-compatible endpoint: OpenAI dialect, the
+        // gemini brand profile (experimental / not live-tested).
+        let registry = ModelRegistry::builtin();
+        let profile = registry.lookup(
+            "gemini-2.5-pro",
+            Some("https://generativelanguage.googleapis.com/v1beta/openai"),
+            None,
+        );
+        assert_eq!(profile.provider_name, "gemini");
+        assert_eq!(profile.protocol, Protocol::OpenAi);
+        let brand = registry.lookup(
+            "gemini-anything",
+            Some("https://generativelanguage.googleapis.com/v1beta/openai"),
+            None,
+        );
+        assert_eq!(
+            brand.provider_name, "gemini",
+            "brand fallback covers the family"
+        );
     }
 
     #[test]

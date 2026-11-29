@@ -20,10 +20,27 @@ use serde_json::Value;
 
 use llm_trait::{
     CallMode, Capabilities, ChatRequest, ChatResponse, ChatStream, HttpClient, HttpMethod,
-    LlmConfig, LlmError, ProviderInfo, RawAdapter, RawRequest, StreamChunk, UsageInfo,
+    LlmConfig, LlmError, ProviderInfo, RawAdapter, RawRequest, StreamChunk,
 };
 
 use crate::model_registry::ModelProfile;
+
+/// Whether a URL's path already carries a version segment (`/v1`, `/v1beta`,
+/// `/v1alpha`, …) — then the base names the API root and only
+/// `/chat/completions` is appended. A base without one (the bare
+/// `https://api.deepseek.com` spelling) gets a `/v1` segment added. Only the
+/// path is inspected: a host like `v1.example.com` claims nothing.
+fn has_version_segment(url: &str) -> bool {
+    let path = match url.find("://") {
+        Some(i) => match url[i + 3..].find('/') {
+            Some(j) => &url[i + 3 + j..],
+            None => "",
+        },
+        None => url,
+    };
+    path.split('/')
+        .any(|seg| seg.len() >= 2 && seg.starts_with('v') && seg.as_bytes()[1].is_ascii_digit())
+}
 
 /// OpenAI Chat Completions protocol implementation.
 ///
@@ -87,17 +104,30 @@ impl RawAdapter for OpenAiProtocol {
         let body = self.build_openai_request(request, stream)?;
 
         let mut headers = HashMap::new();
-        headers.insert(
-            "Authorization".to_string(),
-            format!("Bearer {}", self.api_key),
-        );
-
-        // Auto-add /v1 if base_url doesn't end with it
-        let base = self.base_url.trim_end_matches('/');
-        let url = if base.ends_with("/v1") {
-            format!("{}/chat/completions", base)
+        let url = if crate::model_registry::azure::is_azure_endpoint(&self.base_url) {
+            // Azure endpoint profile: the deployment-shaped URL (the
+            // deployment name rides in the base_url path — it is not the
+            // body's model) and the `api-key` header instead of Bearer.
+            headers.insert(
+                crate::model_registry::azure::AUTH_HEADER.to_string(),
+                self.api_key.clone(),
+            );
+            crate::model_registry::azure::chat_url(&self.base_url).map_err(LlmError::config)?
         } else {
-            format!("{}/v1/chat/completions", base)
+            headers.insert(
+                "Authorization".to_string(),
+                format!("Bearer {}", self.api_key),
+            );
+            // Append `/chat/completions`; add a `/v1` segment only when the
+            // base path carries no version segment of its own — `…/v1` and
+            // `…/v1beta/openai` (the Gemini-compatible shape) already name the
+            // API root.
+            let base = self.base_url.trim_end_matches('/');
+            if has_version_segment(base) {
+                format!("{}/chat/completions", base)
+            } else {
+                format!("{}/v1/chat/completions", base)
+            }
         };
 
         Ok(RawRequest {
@@ -187,31 +217,8 @@ impl RawAdapter for OpenAiProtocol {
 
                         let mut chunks = Vec::new();
 
-                        if let Some(usage) = json.get("usage") {
-                            chunks.push(StreamChunk::Usage(UsageInfo {
-                                prompt_tokens: usage
-                                    .get("prompt_tokens")
-                                    .and_then(|t| t.as_u64())
-                                    .map(|n| n as u32),
-                                completion_tokens: usage
-                                    .get("completion_tokens")
-                                    .and_then(|t| t.as_u64())
-                                    .map(|n| n as u32),
-                                total_tokens: usage
-                                    .get("total_tokens")
-                                    .and_then(|t| t.as_u64())
-                                    .map(|n| n as u32),
-                                reasoning_tokens: usage
-                                    .get("completion_tokens_details")
-                                    .and_then(|d| d.get("reasoning_tokens"))
-                                    .and_then(|t| t.as_u64())
-                                    .map(|n| n as u32),
-                                cache_read_tokens: usage
-                                    .get("prompt_tokens_details")
-                                    .and_then(|d| d.get("cached_tokens"))
-                                    .and_then(|t| t.as_u64())
-                                    .map(|n| n as u32),
-                            }));
+                        if let Some(usage) = response::usage_object(&json) {
+                            chunks.push(StreamChunk::Usage(response::usage_from_json(usage)));
                         }
 
                         if let Some(choices) = json.get("choices").and_then(|c| c.as_array()) {

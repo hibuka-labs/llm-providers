@@ -4,6 +4,54 @@ use llm_trait::{ChatResponse, FinishReason, LlmError, ToolCall, UsageInfo};
 
 use super::OpenAiProtocol;
 
+/// The usage object of a response body, under either known spelling: the
+/// OpenAI `usage` key or the Gemini-native `usageMetadata` one
+/// (`model_registry::gemini` owns the quirk table).
+pub(super) fn usage_object(json: &Value) -> Option<&Value> {
+    json.get("usage")
+        .or_else(|| json.get(crate::model_registry::gemini::USAGE_OBJECT_ALIAS))
+}
+
+/// Parse a usage object into [`UsageInfo`], normalizing the two known field
+/// spellings: the OpenAI names are canonical (including the nested detail
+/// pairs), and the Gemini-native flat names
+/// (`model_registry::gemini::USAGE_FIELD_ALIASES`) fill in what the canonical
+/// spelling leaves absent. A response may mix spellings; each field resolves
+/// independently and never fabricates a count the payload did not carry.
+pub(super) fn usage_from_json(u: &Value) -> UsageInfo {
+    UsageInfo {
+        prompt_tokens: num(u, "prompt_tokens"),
+        completion_tokens: num(u, "completion_tokens"),
+        total_tokens: num(u, "total_tokens"),
+        reasoning_tokens: u
+            .get("completion_tokens_details")
+            .and_then(|d| d.get("reasoning_tokens"))
+            .and_then(|t| t.as_u64())
+            .map(|n| n as u32)
+            .or_else(|| num(u, "reasoning_tokens")),
+        // OpenAI caches the prompt prefix automatically — there is no
+        // request-side marker to send — but the hit count comes back
+        // here. `None` when the provider omits the detail object.
+        cache_read_tokens: u
+            .get("prompt_tokens_details")
+            .and_then(|d| d.get("cached_tokens"))
+            .and_then(|t| t.as_u64())
+            .map(|n| n as u32)
+            .or_else(|| num(u, "cache_read_tokens")),
+    }
+}
+
+/// One usage count: the canonical OpenAI name first, then the alias table's
+/// spelling for the same field.
+fn num(u: &Value, canonical: &str) -> Option<u32> {
+    let direct = u.get(canonical).and_then(|t| t.as_u64());
+    let aliased = crate::model_registry::gemini::USAGE_FIELD_ALIASES
+        .iter()
+        .find(|(_, target)| *target == canonical)
+        .and_then(|(alias, _)| u.get(*alias).and_then(|t| t.as_u64()));
+    direct.or(aliased).map(|n| n as u32)
+}
+
 impl OpenAiProtocol {
     /// Parse a non-streaming OpenAI response into ChatResponse.
     pub(super) fn parse_openai_response(body: &[u8]) -> Result<ChatResponse, LlmError> {
@@ -69,36 +117,7 @@ impl OpenAiProtocol {
             })
             .unwrap_or_default();
 
-        let usage = json
-            .get("usage")
-            .map(|u| UsageInfo {
-                prompt_tokens: u
-                    .get("prompt_tokens")
-                    .and_then(|t| t.as_u64())
-                    .map(|n| n as u32),
-                completion_tokens: u
-                    .get("completion_tokens")
-                    .and_then(|t| t.as_u64())
-                    .map(|n| n as u32),
-                total_tokens: u
-                    .get("total_tokens")
-                    .and_then(|t| t.as_u64())
-                    .map(|n| n as u32),
-                reasoning_tokens: u
-                    .get("completion_tokens_details")
-                    .and_then(|d| d.get("reasoning_tokens"))
-                    .and_then(|t| t.as_u64())
-                    .map(|n| n as u32),
-                // OpenAI caches the prompt prefix automatically — there is no
-                // request-side marker to send — but the hit count comes back
-                // here. `None` when the provider omits the detail object.
-                cache_read_tokens: u
-                    .get("prompt_tokens_details")
-                    .and_then(|d| d.get("cached_tokens"))
-                    .and_then(|t| t.as_u64())
-                    .map(|n| n as u32),
-            })
-            .unwrap_or_default();
+        let usage = usage_object(&json).map(usage_from_json).unwrap_or_default();
 
         let finish_reason = choice
             .get("finish_reason")

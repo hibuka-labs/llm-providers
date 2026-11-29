@@ -4,7 +4,9 @@
 //! The `ModelRegistry` collects all data and provides `lookup()` for the factory.
 
 pub mod anthropic;
+pub mod azure;
 pub mod deepseek;
+pub mod gemini;
 pub mod gpt;
 pub mod mimo;
 pub mod qwen;
