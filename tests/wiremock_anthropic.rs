@@ -15,7 +15,7 @@ use wiremock::{Mock, MockServer, ResponseTemplate};
 
 fn make_provider(base_url: &str) -> GenericProvider {
     let protocol = AnthropicProtocol::new("sk-test", "test-model", Some(base_url));
-    GenericProvider::new(Box::new(protocol))
+    GenericProvider::new(Box::new(protocol)).expect("client builds")
 }
 
 fn anthropic_text_response(text: &str, input_tokens: u32, output_tokens: u32) -> serde_json::Value {
@@ -504,7 +504,7 @@ async fn chat_429_retries_then_succeeds() {
         rate_limit_retry_delay: std::time::Duration::from_millis(1),
         ..Default::default()
     };
-    let provider = GenericProvider::with_config(Box::new(protocol), config);
+    let provider = GenericProvider::with_config(Box::new(protocol), config).expect("client builds");
 
     let request = ChatRequest::new(vec![ChatMessage::user("retry test")]);
     let response = provider.chat(request).await.unwrap();
@@ -529,7 +529,7 @@ async fn chat_500_returns_api_error() {
         retry_delay: std::time::Duration::from_millis(1),
         ..Default::default()
     };
-    let provider = GenericProvider::with_config(Box::new(protocol), config);
+    let provider = GenericProvider::with_config(Box::new(protocol), config).expect("client builds");
 
     let request = ChatRequest::new(vec![ChatMessage::user("hi")]);
     let err = provider.chat(request).await.unwrap_err();

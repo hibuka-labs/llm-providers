@@ -59,7 +59,7 @@ pub fn create_provider(config: &LlmConfig) -> Result<Arc<dyn LlmProvider>, LlmEr
     let protocol_impl = build_protocol(&profile, config)?;
 
     // 3. Assemble provider
-    let provider = ProfiledProvider::new(GenericProvider::new(protocol_impl), profile);
+    let provider = ProfiledProvider::new(GenericProvider::new(protocol_impl)?, profile);
     Ok(Arc::new(provider))
 }
 

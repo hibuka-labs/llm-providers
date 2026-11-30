@@ -120,7 +120,8 @@ fn docs_level3(
     client: Arc<dyn llm_trait::HttpClient>,
     config: &LlmConfig,
 ) {
-    let wrapped = GenericProvider::new(Box::new(OpenAiProtocol::from_config(config)));
+    let wrapped =
+        GenericProvider::new(Box::new(OpenAiProtocol::from_config(config))).expect("client builds");
     let injected = GenericProvider::with_http_client(adapter, client, Default::default());
     let _: &dyn RawAdapter = injected.adapter();
 }

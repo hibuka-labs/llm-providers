@@ -41,7 +41,8 @@ async fn chat_usage(base: &str, body: serde_json::Value) -> llm_trait::UsageInfo
         "sk-gemini",
         "gemini-2.5-pro",
         Some(&format!("{}{base}", server.uri())),
-    )));
+    )))
+    .expect("client builds");
     let request = ChatRequest::new(vec![ChatMessage::user("hi")]);
     let response = provider.chat(request).await.expect("the mock answers");
     let requests = server.received_requests().await.expect("one request seen");
@@ -74,7 +75,8 @@ async fn the_gemini_base_url_keeps_its_version_segment() {
         "sk-gemini",
         "gemini-2.5-pro",
         Some(&base),
-    )));
+    )))
+    .expect("client builds");
     let request = ChatRequest::new(vec![ChatMessage::user("hi")]);
     provider.chat(request).await.expect("the mock answers");
 }

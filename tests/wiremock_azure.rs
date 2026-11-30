@@ -57,7 +57,8 @@ async fn azure_url_construction_and_deployment_mapping() {
         "sk-azure",
         "gpt-4o",
         Some(&base),
-    )));
+    )))
+    .expect("client builds");
     one_chat(&provider).await;
 
     let requests = server.received_requests().await.expect("one request seen");
@@ -107,7 +108,8 @@ async fn a_base_url_api_version_override_survives() {
         server.uri()
     );
     let provider =
-        GenericProvider::new(Box::new(OpenAiProtocol::new("sk-azure", "m", Some(&base))));
+        GenericProvider::new(Box::new(OpenAiProtocol::new("sk-azure", "m", Some(&base))))
+            .expect("client builds");
     one_chat(&provider).await;
 
     let requests = server.received_requests().await.expect("one request seen");
@@ -126,7 +128,8 @@ async fn an_azure_host_without_a_deployment_fails_loudly() {
     let server = MockServer::start().await;
     let base = format!("{}/openai/deployments", server.uri());
     let provider =
-        GenericProvider::new(Box::new(OpenAiProtocol::new("sk-azure", "m", Some(&base))));
+        GenericProvider::new(Box::new(OpenAiProtocol::new("sk-azure", "m", Some(&base))))
+            .expect("client builds");
     let request = ChatRequest::new(vec![ChatMessage::user("hi")]);
     let err = provider
         .chat(request)

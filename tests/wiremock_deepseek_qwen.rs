@@ -82,7 +82,7 @@ async fn deepseek_chat_returns_response() {
         .await;
 
     let protocol = OpenAiProtocol::new("sk-test", "deepseek-chat", Some(&server.uri()));
-    let provider = GenericProvider::new(Box::new(protocol));
+    let provider = GenericProvider::new(Box::new(protocol)).expect("client builds");
     let request = ChatRequest::new(vec![ChatMessage::user("hi")]);
     let response = provider.chat(request).await.unwrap();
 
@@ -106,7 +106,7 @@ async fn deepseek_stream_collects_text() {
         .await;
 
     let protocol = OpenAiProtocol::new("sk-test", "deepseek-chat", Some(&server.uri()));
-    let provider = GenericProvider::new(Box::new(protocol));
+    let provider = GenericProvider::new(Box::new(protocol)).expect("client builds");
     let request = ChatRequest::new(vec![ChatMessage::user("test")]);
     let stream = provider.stream(request).await.unwrap();
     let text = stream.collect_text().await.unwrap();
@@ -144,7 +144,7 @@ async fn qwen_chat_returns_response() {
         .await;
 
     let protocol = OpenAiProtocol::new("sk-test", "qwen-plus", Some(&server.uri()));
-    let provider = GenericProvider::new(Box::new(protocol));
+    let provider = GenericProvider::new(Box::new(protocol)).expect("client builds");
     let request = ChatRequest::new(vec![ChatMessage::user("hi")]);
     let response = provider.chat(request).await.unwrap();
 
@@ -168,7 +168,7 @@ async fn qwen_stream_collects_text() {
         .await;
 
     let protocol = OpenAiProtocol::new("sk-test", "qwen-plus", Some(&server.uri()));
-    let provider = GenericProvider::new(Box::new(protocol));
+    let provider = GenericProvider::new(Box::new(protocol)).expect("client builds");
     let request = ChatRequest::new(vec![ChatMessage::user("test")]);
     let stream = provider.stream(request).await.unwrap();
     let text = stream.collect_text().await.unwrap();

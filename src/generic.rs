@@ -8,6 +8,7 @@
 //! `ProfiledProvider` wraps `GenericProvider` with a `ModelProfile`,
 //! overriding `capabilities()` and `info()` from the profile.
 
+use std::error::Error as _;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -59,24 +60,33 @@ pub struct GenericProvider {
 }
 
 impl GenericProvider {
-    pub fn new(adapter: Box<dyn RawAdapter>) -> Self {
+    /// Build a provider with the default [`ProviderConfig`].
+    ///
+    /// Fails when the system HTTP client cannot be built — the common case is a
+    /// Linux box with no CA bundle (`No CA certificates were loaded from the
+    /// system`), which used to panic here and take the whole process down.
+    pub fn new(adapter: Box<dyn RawAdapter>) -> Result<Self, LlmError> {
         Self::with_config(adapter, ProviderConfig::default())
     }
 
-    pub fn with_config(adapter: Box<dyn RawAdapter>, config: ProviderConfig) -> Self {
-        let reqwest_client = config.client.clone().unwrap_or_else(|| {
-            reqwest::Client::builder()
+    pub fn with_config(
+        adapter: Box<dyn RawAdapter>,
+        config: ProviderConfig,
+    ) -> Result<Self, LlmError> {
+        let reqwest_client = match config.client.clone() {
+            Some(client) => client,
+            None => reqwest::Client::builder()
                 .connect_timeout(config.connect_timeout)
                 .read_timeout(config.request_timeout)
                 .build()
-                .expect("Failed to build HTTP client")
-        });
+                .map_err(|e| LlmError::Config(http_client_build_hint(&e)))?,
+        };
 
-        Self {
+        Ok(Self {
             adapter,
             client: Arc::new(ReqwestHttpClient::new(reqwest_client)),
             config,
-        }
+        })
     }
 
     /// Build a provider on top of a caller-supplied [`HttpClient`].
@@ -274,6 +284,31 @@ impl LlmProvider for GenericProvider {
     }
 }
 
+/// Turn a reqwest client-build failure into something the operator can act
+/// on. The bare `Builder` error reads like a Rust type error; the reader who
+/// hit it is a person who just installed a binary on a fresh Linux box and
+/// needs to be told which package is missing.
+fn http_client_build_hint(err: &reqwest::Error) -> String {
+    let cause = err
+        .source()
+        .map(|s| s.to_string())
+        .unwrap_or_else(|| err.to_string());
+    if cause.contains("No CA certificates") {
+        format!(
+            "could not build the HTTP client: no CA certificates were found on \
+             this system ({cause}).\n\
+             Install a CA bundle and try again:\n  \
+             Debian/Ubuntu: apt-get install -y ca-certificates\n  \
+             RHEL/Rocky/Alma: yum install -y ca-certificates\n  \
+             Alpine: apk add --no-cache ca-certificates\n\
+             (Some minimal images ship without one; set SSL_CERT_FILE to a \
+             PEM bundle as an alternative.)"
+        )
+    } else {
+        format!("could not build the HTTP client: {cause}")
+    }
+}
+
 /// Profiled provider — wraps GenericProvider with ModelProfile data.
 ///
 /// Overrides `capabilities()` and `info()` from the profile,
@@ -436,7 +471,7 @@ mod tests {
 
     #[test]
     fn generic_provider_info() {
-        let provider = GenericProvider::new(Box::new(MockAdapter));
+        let provider = GenericProvider::new(Box::new(MockAdapter)).expect("client builds");
         let info = provider.info();
         assert_eq!(info.name, "mock");
         assert_eq!(info.model, "mock-model");
@@ -444,7 +479,7 @@ mod tests {
 
     #[test]
     fn generic_provider_capabilities() {
-        let provider = GenericProvider::new(Box::new(MockAdapter));
+        let provider = GenericProvider::new(Box::new(MockAdapter)).expect("client builds");
         let caps = provider.capabilities();
         assert!(caps.supports_streaming);
         assert!(caps.supports_tools);
@@ -599,7 +634,10 @@ mod tests {
             reasoning_mode: llm_trait::ReasoningMode::Effort,
             supported_extra_params: &[],
         };
-        let provider = ProfiledProvider::new(GenericProvider::new(Box::new(MockAdapter)), profile);
+        let provider = ProfiledProvider::new(
+            GenericProvider::new(Box::new(MockAdapter)).expect("client builds"),
+            profile,
+        );
         let info = provider.info();
         assert_eq!(info.name, "deepseek");
         assert_eq!(info.model, "mock-model");
@@ -628,7 +666,10 @@ mod tests {
             reasoning_mode: llm_trait::ReasoningMode::Effort,
             supported_extra_params: &[],
         };
-        let provider = ProfiledProvider::new(GenericProvider::new(Box::new(MockAdapter)), profile);
+        let provider = ProfiledProvider::new(
+            GenericProvider::new(Box::new(MockAdapter)).expect("client builds"),
+            profile,
+        );
         let got = provider.capabilities();
         assert!(got.supports_streaming);
         assert!(!got.supports_tools);
@@ -637,7 +678,7 @@ mod tests {
 
     #[test]
     fn calculate_backoff_respects_max() {
-        let provider = GenericProvider::new(Box::new(MockAdapter));
+        let provider = GenericProvider::new(Box::new(MockAdapter)).expect("client builds");
         // calculate_backoff should cap at 30_000ms
         let delay = provider.calculate_backoff(20);
         assert!(delay <= Duration::from_millis(30_100)); // 30_000 + jitter
@@ -645,7 +686,7 @@ mod tests {
 
     #[test]
     fn calculate_backoff_increases_with_attempt() {
-        let provider = GenericProvider::new(Box::new(MockAdapter));
+        let provider = GenericProvider::new(Box::new(MockAdapter)).expect("client builds");
         // Run multiple times to average out jitter
         let mut delays: Vec<u64> = (1..=5)
             .map(|a| provider.calculate_backoff(a).as_millis() as u64)
@@ -667,7 +708,10 @@ mod tests {
             reasoning_mode: llm_trait::ReasoningMode::Effort,
             supported_extra_params: &[],
         };
-        let provider = ProfiledProvider::new(GenericProvider::new(Box::new(MockAdapter)), profile);
+        let provider = ProfiledProvider::new(
+            GenericProvider::new(Box::new(MockAdapter)).expect("client builds"),
+            profile,
+        );
         let req = ChatRequest::new(vec![ChatMessage::user("hi")]);
         // ProfiledProvider::stream delegates to inner GenericProvider::stream
         // which will fail because MockAdapter's execute_stream does HTTP,
