@@ -42,6 +42,18 @@ fn has_version_segment(url: &str) -> bool {
         .any(|seg| seg.len() >= 2 && seg.starts_with('v') && seg.as_bytes()[1].is_ascii_digit())
 }
 
+/// The `GET /models` catalog URL for an OpenAI-compatible base — the same
+/// version-segment rule as the chat URL (`…/v1` and `…/v1beta/openai` name
+/// the API root already; a bare base gets `/v1`).
+pub(crate) fn models_url(base_url: &str) -> String {
+    let base = base_url.trim_end_matches('/');
+    if has_version_segment(base) {
+        format!("{base}/models")
+    } else {
+        format!("{base}/v1/models")
+    }
+}
+
 /// OpenAI Chat Completions protocol implementation.
 ///
 /// Handles request building, SSE stream parsing, and response conversion

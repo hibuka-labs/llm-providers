@@ -7,6 +7,7 @@
 mod protocol;
 
 pub use protocol::OpenAiProtocol;
+pub(crate) use protocol::models_url;
 
 #[cfg(feature = "fuzzing")]
 pub use protocol::fuzz_exports;

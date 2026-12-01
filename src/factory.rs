@@ -15,6 +15,14 @@ use crate::protocol::openai::OpenAiProtocol;
 static MODEL_REGISTRY: std::sync::LazyLock<ModelRegistry> =
     std::sync::LazyLock::new(ModelRegistry::builtin);
 
+/// The global model registry (profiles, brand prefixes, URL inference).
+///
+/// Shared by [`create_provider`] and the provider-doctor so both see one
+/// view of "what is known".
+pub fn registry() -> &'static ModelRegistry {
+    &MODEL_REGISTRY
+}
+
 /// Create a provider from configuration.
 ///
 /// Routing:
@@ -22,6 +30,20 @@ static MODEL_REGISTRY: std::sync::LazyLock<ModelRegistry> =
 /// 2. Build protocol implementation with profile injected
 /// 3. Wrap in ProfiledProvider for correct info() and capabilities()
 pub fn create_provider(config: &LlmConfig) -> Result<Arc<dyn LlmProvider>, LlmError> {
+    create_provider_with(config, Default::default(), None)
+}
+
+/// Create a provider from configuration with explicit transport/retry
+/// settings — the provider-doctor's probe path (zero retries, tight budget)
+/// and test transports both come through here, so assembly stays in one place.
+///
+/// `http` overrides the transport wholesale (mocks, middleware); when `None`
+/// the transport is built from `provider_config.client` or the defaults.
+pub fn create_provider_with(
+    config: &LlmConfig,
+    provider_config: crate::generic::ProviderConfig,
+    http: Option<Arc<dyn llm_trait::HttpClient>>,
+) -> Result<Arc<dyn LlmProvider>, LlmError> {
     if config.api_key.is_empty() {
         return Err(LlmError::config("LLM_API_KEY is required"));
     }
@@ -59,7 +81,11 @@ pub fn create_provider(config: &LlmConfig) -> Result<Arc<dyn LlmProvider>, LlmEr
     let protocol_impl = build_protocol(&profile, config)?;
 
     // 3. Assemble provider
-    let provider = ProfiledProvider::new(GenericProvider::new(protocol_impl)?, profile);
+    let generic = match http {
+        Some(client) => GenericProvider::with_http_client(protocol_impl, client, provider_config),
+        None => GenericProvider::with_config(protocol_impl, provider_config)?,
+    };
+    let provider = ProfiledProvider::new(generic, profile);
     Ok(Arc::new(provider))
 }
 

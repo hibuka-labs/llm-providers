@@ -25,13 +25,14 @@
 //! # }
 //! ```
 
+pub mod doctor;
 pub mod endpoint_presets;
 pub mod factory;
 pub mod generic;
 pub mod model_registry;
 pub mod protocol;
 
-pub use factory::{create, create_provider, from_env};
+pub use factory::{create, create_provider, create_provider_with, from_env};
 pub use generic::{GenericProvider, ProfiledProvider};
 pub use protocol::anthropic::AnthropicProtocol;
 pub use protocol::openai::OpenAiProtocol;
