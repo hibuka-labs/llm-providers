@@ -52,7 +52,7 @@ pub mod types;
 pub use backend::Protocol;
 pub use capabilities::{Capabilities, ProviderInfo};
 pub use config::LlmConfig;
-pub use error::LlmError;
+pub use error::{FailureClass, LlmError};
 pub use http_client::{HttpClient, HttpResponse, ReqwestHttpClient};
 pub use message::{ChatMessage, ImageAttachment, ImageDetail, ToolCallMessage};
 pub use provider::LlmProvider;

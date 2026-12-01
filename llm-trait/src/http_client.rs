@@ -105,6 +105,30 @@ impl ReqwestHttpClient {
     }
 }
 
+/// Flatten a reqwest failure into one diagnostic string.
+///
+/// reqwest's own `Display` does not guarantee the cause chain travels with
+/// it — DNS vs TLS vs timeout is exactly the distinction a caller debugging a
+/// dead provider needs, so the whole chain is walked here and appended. A
+/// timeout always carries the "timed out" marker even when the chain wording
+/// omits it, because [`crate::error::FailureClass`] classifies by text.
+fn transport_detail(error: &reqwest::Error) -> String {
+    let mut detail = error.to_string();
+    let mut source = std::error::Error::source(error);
+    while let Some(cause) = source {
+        let text = cause.to_string();
+        if !text.is_empty() && !detail.contains(&text) {
+            detail.push_str(": ");
+            detail.push_str(&text);
+        }
+        source = cause.source();
+    }
+    if error.is_timeout() && !detail.contains("timed out") {
+        detail.push_str(": request timed out");
+    }
+    detail
+}
+
 #[async_trait]
 impl HttpClient for ReqwestHttpClient {
     async fn send(&self, request: &RawRequest) -> Result<HttpResponse, LlmError> {
@@ -127,7 +151,7 @@ impl HttpClient for ReqwestHttpClient {
 
         let response = builder.send().await.map_err(|e| {
             tracing::error!(error = %e, url = %request.url, "HTTP request failed");
-            LlmError::llm(format!("HTTP request failed: {e}"))
+            LlmError::llm(format!("HTTP request failed: {}", transport_detail(&e)))
         })?;
 
         let status = response.status().as_u16();
@@ -251,5 +275,45 @@ mod tests {
             .collect()
             .await;
         assert_eq!(sizes, vec![1, 1, 1]);
+    }
+
+    #[tokio::test]
+    async fn a_dead_endpoint_times_out_classifiably() {
+        // Live pin for `transport_detail`: a real reqwest timeout must arrive
+        // carrying the "timed out" marker so `FailureClass` can see it, even
+        // though reqwest's own wording varies by version.
+        use crate::error::FailureClass;
+
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
+        let addr = listener.local_addr().expect("addr");
+        // Accept and hold the socket open without ever answering.
+        let _holder = std::thread::spawn(move || {
+            for sock in listener.incoming().flatten() {
+                std::thread::sleep(std::time::Duration::from_secs(10));
+                drop(sock);
+            }
+        });
+
+        let client = reqwest::Client::builder()
+            .timeout(std::time::Duration::from_millis(300))
+            .build()
+            .expect("client");
+        let http = ReqwestHttpClient::new(client);
+        let request = RawRequest {
+            url: format!("http://{addr}/v1/chat/completions"),
+            method: crate::raw_adapter::HttpMethod::Post,
+            headers: std::collections::HashMap::new(),
+            body: serde_json::json!({}),
+            stream: false,
+        };
+        let err = match http.send(&request).await {
+            Ok(_) => panic!("must time out"),
+            Err(e) => e,
+        };
+        assert!(
+            err.to_string().contains("timed out"),
+            "timeout marker missing: {err}"
+        );
+        assert_eq!(err.failure_class(), FailureClass::Timeout);
     }
 }
