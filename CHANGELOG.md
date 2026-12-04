@@ -7,6 +7,51 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.2] - 2026-12-04
+
+### Added
+- **A failure says WHICH link broke** (llm-trait 0.3.0). `LlmError::failure_class()`
+  returns a `FailureClass` — `Dns`, `Tls`, `Connect`, `Timeout`, `Auth`,
+  `NotFound`, `RateLimited`, `ServerSide`, `BadRequest`, `Stream`, `Config`,
+  `Unknown` — so a caller stops parsing error text to learn what happened.
+  Transport failures collapse into flat strings on the way up (see
+  `http_client`), so the text markers are load-bearing; they are pinned
+  against real error strings in the tests.
+- **The established rate-limit wording is a true 429** even when the status
+  is missing or lies — shared-account providers return "rate limit exceeded"
+  under odd statuses.
+- **The provider doctor probes in three tiers** and names the breakpoint:
+  DNS, TLS, 401, 404, 429-quota and timeout each report where the chain
+  stopped, so "the model does not answer" becomes "the key is wrong" or "the
+  endpoint does not resolve" instead of one opaque error.
+- **Endpoint presets (experimental / not live-tested).** `endpoint_presets` is a
+  data table — `name → base_url + the API-key environment variable + the
+  recommended model` — so a product can offer "pick DeepSeek, never copy a URL";
+  adding a provider is one row, no branches. The head two rows are the
+  OpenAI-compatible variants: **Gemini** (`…/v1beta/openai`) and **Azure
+  OpenAI** (the deployment-shaped URL, with the model → deployment mapping
+  spelled out — the deployment name is not the model name).
+- **Gemini difference profile** (`model_registry::gemini`): brand profiles plus
+  the usage-field alias table the wire parser normalizes with — the OpenAI
+  `usage` spelling and the native `usageMetadata` one both parse. The
+  system-instruction and tool-schema dialect differences are documented there;
+  their fixes are trigger-gated (a live account / a real schema 400).
+- **Azure endpoint profile** (`model_registry::azure`): the deployment-shaped
+  chat URL (`…/openai/deployments/{deployment}/chat/completions?api-version=…`,
+  default GA version, base_url override wins) and `api-key` authentication
+  instead of `Authorization: Bearer`. Entra ID / OAuth is out of scope.
+
+### Fixed
+- **A missing CA bundle is an error, not a panic.** The provider reports it
+  and keeps running; it no longer aborts the process on a broken TLS setup.
+- **A base_url that already names its API version is no longer
+  double-versioned.** `…/v1beta/openai` (the Gemini-compatible shape) used to
+  get a spurious `/v1` inserted; now only a base with no version segment of its
+  own gets one.
+
+### Changed
+- **Dependency patch bumps.** `clap` 4.6.8 → 4.6.10; `actions/checkout` 5 → 7.
+
 ### Added
 - **Endpoint presets (experimental / not live-tested).** `endpoint_presets` is a
   data table — `name → base_url + the API-key environment variable + the
@@ -26,10 +71,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   instead of `Authorization: Bearer`. Entra ID / OAuth is out of scope.
 
 ### Fixed
+- **A missing CA bundle is an error, not a panic.** The provider reports it
+  and keeps running; it no longer aborts the process on a broken TLS setup.
 - **A base_url that already names its API version is no longer
   double-versioned.** `…/v1beta/openai` (the Gemini-compatible shape) used to
   get a spurious `/v1` inserted; now only a base with no version segment of its
   own gets one.
+
+### Changed
+- **Dependency patch bumps.** `clap` 4.6.8 → 4.6.10; `actions/checkout` 5 → 7.
 
 ## [0.3.1] - 2026-11-27
 
