@@ -24,7 +24,7 @@ fuzzing = []
 # member so local edits to the leaf trait crate are visible here.
 # Consumers of this repo resolve llm-trait through [patch.crates-io], so
 # both sides land on one crate instance.
-llm-trait = { version = "0.2.0" }
+llm-trait = { version = "0.3.0" , path = "llm-trait"}
 async-trait = "0.1"
 clap = { version = "4", features = ["derive", "env"] }
 eventsource-stream = "0.2"
