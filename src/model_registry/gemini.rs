@@ -2,7 +2,8 @@
 //! OpenAI-compatible endpoint.
 //!
 //! `base_url = https://generativelanguage.googleapis.com/v1beta/openai`
-//! speaks the OpenAI Chat Completions dialect through [`OpenAiProtocol`]
+//! speaks the OpenAI Chat Completions dialect through
+//! [`OpenAiProtocol`](crate::OpenAiProtocol)
 //! (factory path unchanged — no new protocol module). This module is the
 //! family's difference profile: the quirks half of the knowledge lives here
 //! (see `model_registry`), never in the endpoint preset table
