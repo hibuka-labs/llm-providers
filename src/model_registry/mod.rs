@@ -9,6 +9,7 @@ pub mod deepseek;
 pub mod gemini;
 pub mod gpt;
 pub mod mimo;
+pub mod minimax;
 pub mod qwen;
 pub mod registry;
 

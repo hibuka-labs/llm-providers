@@ -57,6 +57,9 @@ impl ModelRegistry {
         for (name, profile) in super::mimo::profiles() {
             profiles.insert(name.to_string(), profile);
         }
+        for (name, profile) in super::minimax::profiles() {
+            profiles.insert(name.to_string(), profile);
+        }
         for (name, profile) in super::qwen::profiles() {
             profiles.insert(name.to_string(), profile);
         }
@@ -68,6 +71,7 @@ impl ModelRegistry {
         brand_prefixes.extend(super::anthropic::brand_prefixes());
         brand_prefixes.extend(super::deepseek::brand_prefixes());
         brand_prefixes.extend(super::mimo::brand_prefixes());
+        brand_prefixes.extend(super::minimax::brand_prefixes());
         brand_prefixes.extend(super::qwen::brand_prefixes());
         brand_prefixes.extend(super::gemini::brand_prefixes());
 

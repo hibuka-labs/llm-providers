@@ -23,12 +23,23 @@ impl OpenAiProtocol {
             "building OpenAI request"
         );
 
-        // Priority: user config > profile > default
-        // If user explicitly set max_tokens (non-default), user config wins
-        // Otherwise use profile value, fallback to default
-        let default_max_tokens = 16_384;
-        let effective_max_tokens = if self.max_tokens != default_max_tokens {
-            // User explicitly set max_tokens, user config wins
+        // Priority: user config > profile > default — but the MODEL'S ceiling
+        // wins over both.
+        //
+        // The user's number may be lower (they mean it) or higher (they set a
+        // generous cap for long reasoning). Higher is only meaningful up to
+        // what the model accepts: asking a 16K-output model for 128K is a
+        // provider-side 400, not a bigger budget. So: take the user's number
+        // when they set one, otherwise the profile's, then CLAMP to the
+        // profile's advertised ceiling.
+        //
+        // 2026-12-11: phimint raised its cap to 128K for coding work
+        // (a reasoning model's thinking must fit before the answer does), and
+        // MiniMax-M3.1-Flash's thinking ate the whole 24K cap and the
+        // response was truncated into "reasoning only" (finish_reason
+        // max_tokens) — which the react loop read as a degenerate turn.
+        let requested_max_tokens = if self.max_tokens != 16_384 {
+            // User explicitly set max_tokens — it wins over the profile.
             self.max_tokens
         } else {
             // User didn't set explicitly, use profile value or default
@@ -36,6 +47,14 @@ impl OpenAiProtocol {
                 .as_ref()
                 .and_then(|p| p.capabilities.max_output_tokens)
                 .unwrap_or(self.max_tokens)
+        };
+        let effective_max_tokens = match self
+            .profile
+            .as_ref()
+            .and_then(|p| p.capabilities.max_output_tokens)
+        {
+            Some(ceiling) => requested_max_tokens.min(ceiling),
+            None => requested_max_tokens,
         };
 
         tracing::debug!(
