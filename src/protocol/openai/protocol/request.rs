@@ -197,11 +197,17 @@ impl OpenAiProtocol {
                 ChatMessage::Assistant {
                     content,
                     tool_calls,
+                    reasoning_content,
                     ..
                 } => {
                     let mut msg = serde_json::json!({
                         "role": "assistant"
                     });
+                    // Replay prior thinking (reasoning models build on it;
+                    // dropping it forces a full re-derivation every turn).
+                    if let Some(rc) = reasoning_content.as_ref().filter(|t| !t.trim().is_empty()) {
+                        msg["reasoning_content"] = serde_json::Value::String(rc.clone());
+                    }
 
                     if let Some(text) = content.as_ref().filter(|t| !t.is_empty()) {
                         msg["content"] = Value::String(text.clone());

@@ -229,9 +229,11 @@ fn convert_messages_assistant_reasoning_content_preserved() {
 }
 
 #[test]
-fn convert_messages_assistant_no_thinking_without_signature() {
-    // When reasoning_content exists but thinking_signature is None,
-    // no thinking block should be generated (signature is required by Anthropic)
+fn convert_messages_replays_thinking_without_signature() {
+    // A thinking block must replay even when the provider issued no
+    // signature (deepseek-via-proxy does not) — dropping it made every turn
+    // amnesiac and re-derive the whole mechanism. The signature rides along
+    // only when present.
     let msgs = vec![
         ChatMessage::user("think about this"),
         ChatMessage::assistant_with_reasoning("the answer", "let me reason..."),
@@ -241,9 +243,26 @@ fn convert_messages_assistant_no_thinking_without_signature() {
     let assistant_msg = out.iter().find(|m| m["role"] == "assistant").unwrap();
     let blocks = assistant_msg["content"].as_array().unwrap();
 
-    // Should only have text block (no thinking without signature)
-    assert_eq!(blocks.len(), 1);
-    assert_eq!(blocks[0]["type"], "text");
+    assert_eq!(blocks.len(), 2);
+    assert_eq!(blocks[0]["type"], "thinking");
+    assert_eq!(blocks[0]["thinking"], "let me reason...");
+    assert!(
+        blocks[0].get("signature").is_none(),
+        "no signature, no field"
+    );
+    assert_eq!(blocks[1]["type"], "text");
+
+    // With a signature the block carries it.
+    let mut with_sig = ChatMessage::assistant_with_reasoning("the answer", "let me reason...");
+    if let ChatMessage::Assistant {
+        thinking_signature, ..
+    } = &mut with_sig
+    {
+        *thinking_signature = Some("sig-1".to_string());
+    }
+    let (_sys, out) = AnthropicProtocol::convert_messages(&[with_sig]);
+    let blocks = out[0]["content"].as_array().unwrap();
+    assert_eq!(blocks[0]["signature"], "sig-1");
 }
 
 // ── build_request ──

@@ -209,14 +209,23 @@ impl AnthropicProtocol {
                 } => {
                     let mut blocks = Vec::new();
 
-                    // Anthropic requires thinking blocks with signature to be sent back
-                    // in multi-turn conversations
-                    if let (Some(thinking), Some(sig)) = (&reasoning_content, &thinking_signature) {
-                        blocks.push(serde_json::json!({
+                    // Replay the prior thinking: without it every turn is
+                    // amnesiac and re-derives the whole mechanism (the 8x
+                    // "let me understand the bug" tax). The signature rides
+                    // only when the provider issued one (Anthropic does;
+                    // deepseek-via-proxy does not) — its absence must not
+                    // drop the thinking.
+                    if let Some(thinking) =
+                        reasoning_content.as_ref().filter(|t| !t.trim().is_empty())
+                    {
+                        let mut block = serde_json::json!({
                             "type": "thinking",
                             "thinking": thinking,
-                            "signature": sig
-                        }));
+                        });
+                        if let Some(sig) = thinking_signature {
+                            block["signature"] = serde_json::Value::String(sig.clone());
+                        }
+                        blocks.push(block);
                     }
 
                     if let Some(text) = content.as_ref().filter(|t| !t.is_empty()) {
