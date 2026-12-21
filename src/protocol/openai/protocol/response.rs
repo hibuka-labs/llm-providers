@@ -38,6 +38,8 @@ pub(super) fn usage_from_json(u: &Value) -> UsageInfo {
             .and_then(|t| t.as_u64())
             .map(|n| n as u32)
             .or_else(|| num(u, "cache_read_tokens")),
+        // OpenAI's implicit cache has no write counter.
+        cache_creation_tokens: None,
     }
 }
 

@@ -19,6 +19,13 @@ pub struct UsageInfo {
     /// not cache reports `None`. `None` means "unknown", never "zero": a cache
     /// miss and a counter that does not exist look the same from here.
     pub cache_read_tokens: Option<u32>,
+
+    /// Prompt tokens written into the provider's prefix cache on this call.
+    /// Anthropic reports `cache_creation_input_tokens` (billed at the cache
+    /// write rate, higher than plain input); OpenAI caches implicitly and has
+    /// no write counter, so it reports `None`. `None` means "unknown", never
+    /// "zero".
+    pub cache_creation_tokens: Option<u32>,
 }
 
 impl UsageInfo {
@@ -45,6 +52,9 @@ impl UsageInfo {
         }
         if other.cache_read_tokens.is_some() {
             self.cache_read_tokens = other.cache_read_tokens;
+        }
+        if other.cache_creation_tokens.is_some() {
+            self.cache_creation_tokens = other.cache_creation_tokens;
         }
     }
 }
@@ -75,6 +85,19 @@ mod tests {
     }
 
     #[test]
+    fn merge_keeps_the_cache_write_count() {
+        let mut acc = UsageInfo {
+            cache_creation_tokens: Some(12_000),
+            ..Default::default()
+        };
+        acc.merge(&UsageInfo {
+            completion_tokens: Some(300),
+            ..Default::default()
+        });
+        assert_eq!(acc.cache_creation_tokens, Some(12_000));
+    }
+
+    #[test]
     fn merge_keeps_existing_when_incoming_none() {
         let mut acc = UsageInfo {
             prompt_tokens: Some(5),
@@ -82,6 +105,7 @@ mod tests {
             total_tokens: Some(7),
             reasoning_tokens: None,
             cache_read_tokens: None,
+            cache_creation_tokens: None,
         };
         // Anthropic `message_delta`: only the final output count arrives.
         acc.merge(&UsageInfo {
@@ -90,6 +114,7 @@ mod tests {
             total_tokens: None,
             reasoning_tokens: None,
             cache_read_tokens: None,
+            cache_creation_tokens: None,
         });
         assert_eq!(
             acc.prompt_tokens,

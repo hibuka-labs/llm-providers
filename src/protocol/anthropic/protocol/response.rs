@@ -90,6 +90,12 @@ impl AnthropicProtocol {
                     .get("cache_read_input_tokens")
                     .and_then(|t| t.as_u64())
                     .map(|n| n as u32),
+                // Tokens written to the cache on this call, billed at the
+                // cache-write rate. `None` when the provider omits it.
+                cache_creation_tokens: u
+                    .get("cache_creation_input_tokens")
+                    .and_then(|t| t.as_u64())
+                    .map(|n| n as u32),
             })
             .unwrap_or_default();
 

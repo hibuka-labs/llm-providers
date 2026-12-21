@@ -135,7 +135,25 @@ impl AnthropicProtocol {
         });
 
         if let Some(sys) = system {
-            body["system"] = Value::String(sys);
+            // A stable breakpoint on the system block caches the static
+            // tools+system prefix independently of the moving message
+            // breakpoint: if the message tail ever rewrites, the shared prefix
+            // still hits. Block form is native-Anthropic only (Claude-
+            // compatible endpoints keep the plain string form), and nothing is
+            // marked when the caller makes no cache claim.
+            let native_system_blocks = self
+                .profile
+                .as_ref()
+                .is_some_and(|p| p.provider_name == "anthropic");
+            if native_system_blocks && request.cache_through.is_some() {
+                body["system"] = serde_json::json!([{
+                    "type": "text",
+                    "text": sys,
+                    "cache_control": {"type": "ephemeral"}
+                }]);
+            } else {
+                body["system"] = Value::String(sys);
+            }
         }
 
         if !tools.is_empty() {

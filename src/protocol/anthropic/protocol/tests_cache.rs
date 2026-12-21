@@ -143,3 +143,61 @@ fn breakpoint_stays_on_the_persistent_block_when_an_ephemeral_tail_merges() {
         "the transient tail is not the breakpoint: {last}"
     );
 }
+
+fn claude_profile() -> ModelProfile {
+    use llm_trait::{Capabilities, Protocol, ReasoningMode};
+    ModelProfile {
+        protocol: Protocol::Anthropic,
+        provider_name: "anthropic",
+        capabilities: Capabilities {
+            supports_streaming: true,
+            supports_tools: true,
+            supports_vision: true,
+            supports_thinking: true,
+            max_context_tokens: Some(1_000_000),
+            max_output_tokens: Some(16_384),
+        },
+        reasoning_mode: ReasoningMode::Thinking,
+        supported_extra_params: &[],
+    }
+}
+
+#[test]
+fn native_anthropic_marks_a_stable_system_breakpoint_with_the_tail() {
+    let proto = AnthropicProtocol::new("sk-test", "claude-sonnet", None)
+        .with_model_profile(claude_profile());
+    let req = ChatRequest::new(vec![
+        ChatMessage::system("stable system"),
+        ChatMessage::user("first"),
+    ])
+    .with_cache_through(1);
+    let raw = proto.build_request(&req, CallMode::Once).unwrap();
+    let system = raw.body["system"].as_array().expect("system blocks");
+    assert_eq!(system[0]["text"], "stable system");
+    assert_eq!(system[0]["cache_control"]["type"], "ephemeral");
+    let messages = raw.body["messages"].as_array().unwrap();
+    assert!(
+        messages[0]["content"][0]["cache_control"].is_object(),
+        "the moving message breakpoint stays too"
+    );
+    let markers = raw.body.to_string().matches("cache_control").count();
+    assert!(
+        markers <= 4,
+        "Anthropic allows at most 4 breakpoints, got {markers}"
+    );
+}
+
+#[test]
+fn clipped_provider_keeps_the_plain_string_system() {
+    let mut profile = claude_profile();
+    profile.provider_name = "minimax";
+    let proto =
+        AnthropicProtocol::new("sk-test", "MiniMax-M3.1-Flash", None).with_model_profile(profile);
+    let req = ChatRequest::new(vec![
+        ChatMessage::system("stable system"),
+        ChatMessage::user("first"),
+    ])
+    .with_cache_through(1);
+    let raw = proto.build_request(&req, CallMode::Once).unwrap();
+    assert_eq!(raw.body["system"], "stable system");
+}

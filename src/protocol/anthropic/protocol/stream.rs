@@ -18,6 +18,7 @@ impl AnthropicProtocol {
                     total_tokens: None,
                     reasoning_tokens: None,
                     cache_read_tokens: message.usage.cache_read_input_tokens,
+                    cache_creation_tokens: message.usage.cache_creation_input_tokens,
                 })]
             }
             MessagesStreamEvent::ContentBlockStart {
@@ -79,6 +80,7 @@ impl AnthropicProtocol {
                     // split here too; the aggregator keeps whichever event
                     // carried it.
                     cache_read_tokens: usage.cache_read_input_tokens,
+                    cache_creation_tokens: usage.cache_creation_input_tokens,
                 })];
 
                 if let Some(reason) = delta.stop_reason {

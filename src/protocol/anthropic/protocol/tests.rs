@@ -45,6 +45,46 @@ fn claude_sends_thinking_block() {
     assert_eq!(raw.body["thinking"]["budget_tokens"], 4096);
 }
 
+#[test]
+fn convert_event_carries_cache_creation_tokens_for_streaming_and_response() {
+    // The cache-write count is billed at a higher rate than plain input, so
+    // it must survive both stream events and the non-streaming parser.
+    let start: MessagesStreamEvent = serde_json::from_str(
+        r#"{"message":{"model":"claude-opus-5-5","id":"msg_1","role":"assistant",
+            "type":"message","content":[],
+            "usage":{"input_tokens":100,"output_tokens":0,
+                     "cache_creation_input_tokens":12000,
+                     "cache_read_input_tokens":30000}},"type":"message_start"}"#,
+    )
+    .unwrap();
+    let chunks = AnthropicProtocol::convert_event(start).unwrap();
+    let StreamChunk::Usage(u) = &chunks[0] else {
+        panic!("expected Usage chunk, got {chunks:?}");
+    };
+    assert_eq!(u.cache_creation_tokens, Some(12000));
+    assert_eq!(u.cache_read_tokens, Some(30000));
+
+    let body = serde_json::json!({
+        "id": "msg_2",
+        "type": "message",
+        "role": "assistant",
+        "content": [{"type": "text", "text": "ok"}],
+        "model": "claude-opus-5-5",
+        "stop_reason": "end_turn",
+        "usage": {
+            "input_tokens": 100,
+            "output_tokens": 20,
+            "cache_creation_input_tokens": 12000,
+            "cache_read_input_tokens": 30000
+        }
+    });
+    let resp =
+        AnthropicProtocol::parse_anthropic_response(serde_json::to_vec(&body).unwrap().as_slice())
+            .unwrap();
+    assert_eq!(resp.usage.cache_creation_tokens, Some(12000));
+    assert_eq!(resp.usage.cache_read_tokens, Some(30000));
+}
+
 // ── Non-streaming reasoning_content ──
 
 #[test]
