@@ -12,7 +12,7 @@ use super::AnthropicProtocol;
 /// to and including this block" marker. One marker is enough: the cache covers
 /// everything before the LAST marked block, so marking the caller's
 /// `cache_through` message captures the system prompt and tool definitions too.
-fn mark_cache_break(msg: &mut Value) {
+fn mark_cache_break(msg: &mut Value) -> bool {
     if let Some(obj) = msg
         .get_mut("content")
         .and_then(Value::as_array_mut)
@@ -23,6 +23,9 @@ fn mark_cache_break(msg: &mut Value) {
             "cache_control".to_string(),
             serde_json::json!({"type": "ephemeral"}),
         );
+        true
+    } else {
+        false
     }
 }
 
@@ -51,7 +54,8 @@ impl AnthropicProtocol {
         request: &ChatRequest,
         stream: bool,
     ) -> Result<Value, LlmError> {
-        let (system, messages) = Self::convert_messages(&request.messages);
+        let (system, mut messages, mut marked) =
+            Self::convert_messages_with_breakpoint(&request.messages, request.cache_through);
         let mut tools = Self::convert_tools(&request.tools);
 
         tracing::debug!(
@@ -101,18 +105,21 @@ impl AnthropicProtocol {
         // Use request.model if specified, otherwise use default model
         let effective_model = request.model.as_deref().unwrap_or(&self.model);
 
-        // Cache breakpoint: mark the last content block of the caller's
-        // `cache_through` message. Anthropic caches the request prefix up to
-        // the LAST marked block, so one marker covers the system prompt, the
-        // tool definitions and every message before it — the whole stable
-        // prefix the caller claimed. No messages means the prefix is the tools,
-        // and the marker goes on the last of those.
-        let mut messages = messages;
-        if let Some(through) = request.cache_through {
-            let target = through.min(messages.len().saturating_sub(1));
-            if let Some(msg) = messages.get_mut(target) {
-                mark_cache_break(msg);
-            } else if let Some(obj) = tools.last_mut().and_then(Value::as_object_mut) {
+        // Cache breakpoint: the converter marked the last content block of
+        // the caller's `cache_through` message (original `request.messages`
+        // index) before consecutive-message merging. That ordering matters:
+        // an ephemeral request-local tail appended after the persistent
+        // history (language anchor, late notice, budget reminder) merges into
+        // the same converted user message, so the marker must sit on the
+        // persistent block — the next call's prefix is the persistent history
+        // plus a fresh tail. Without a boundary-carrying message (folded
+        // leading System, or no messages) fall back to the last converted
+        // message, then to the last tool definition.
+        if request.cache_through.is_some() && !marked {
+            if let Some(msg) = messages.last_mut() {
+                marked = mark_cache_break(msg);
+            }
+            if !marked && let Some(obj) = tools.last_mut().and_then(Value::as_object_mut) {
                 obj.insert(
                     "cache_control".to_string(),
                     serde_json::json!({"type": "ephemeral"}),
@@ -169,13 +176,42 @@ impl AnthropicProtocol {
     }
 
     /// Convert ChatMessages to Anthropic message format.
+    ///
+    /// Only the **leading contiguous** `System` messages fold into the
+    /// top-level `system` prompt. The top-level system sits at the front of
+    /// the cached prefix: hoisting a later `System` message there (an
+    /// ephemeral reminder, a rotation note, a late notice) rewrites the bytes
+    /// ahead of the whole conversation and invalidates every cached turn.
+    /// Later `System` messages are rendered in place as a user text block
+    /// instead, so appends stay append-only.
+    #[cfg(test)]
     pub(super) fn convert_messages(messages: &[ChatMessage]) -> (Option<String>, Vec<Value>) {
+        let (system, merged, _) = Self::convert_messages_with_breakpoint(messages, None);
+        (system, merged)
+    }
+
+    /// [`Self::convert_messages`] plus cache-breakpoint placement: when
+    /// `cache_through` names an original message index, the last content block
+    /// produced by that message is marked `cache_control` **before** the
+    /// consecutive-message merge runs, so a merged tail appended later never
+    /// moves the marker off the persistent history. Returns whether a marker
+    /// was placed.
+    fn convert_messages_with_breakpoint(
+        messages: &[ChatMessage],
+        cache_through: Option<usize>,
+    ) -> (Option<String>, Vec<Value>, bool) {
+        let boundary = cache_through.map(|n| n.min(messages.len().saturating_sub(1)));
+        let mut marked = false;
         let mut system_prompt: Option<String> = None;
         let mut result: Vec<Value> = Vec::new();
+        // True until the first non-System message is rendered: only Systems
+        // seen while this holds belong in the top-level `system` field.
+        let mut leading = true;
 
-        for msg in messages {
+        for (idx, msg) in messages.iter().enumerate() {
+            let at_boundary = boundary == Some(idx);
             match msg {
-                ChatMessage::System { content, .. } => match &mut system_prompt {
+                ChatMessage::System { content, .. } if leading => match &mut system_prompt {
                     Some(existing) => {
                         existing.push('\n');
                         existing.push_str(content);
@@ -184,9 +220,28 @@ impl AnthropicProtocol {
                         system_prompt = Some(content.clone());
                     }
                 },
+                ChatMessage::System { content, .. } => {
+                    // Mid-conversation System: keep it where it is. A role
+                    // "user" text block is the portable in-place carrier
+                    // (the consecutive-user merge below folds it into its
+                    // neighbouring user turn, exactly like any appended
+                    // user content).
+                    let mut value = serde_json::json!({
+                        "role": "user",
+                        "content": [{
+                            "type": "text",
+                            "text": content
+                        }]
+                    });
+                    if at_boundary {
+                        marked |= mark_cache_break(&mut value);
+                    }
+                    result.push(value);
+                }
                 ChatMessage::User {
                     content, images, ..
                 } => {
+                    leading = false;
                     let mut blocks = vec![serde_json::json!({
                         "type": "text",
                         "text": content
@@ -196,10 +251,14 @@ impl AnthropicProtocol {
                         blocks.push(image_block(img));
                     }
 
-                    result.push(serde_json::json!({
+                    let mut value = serde_json::json!({
                         "role": "user",
                         "content": blocks
-                    }));
+                    });
+                    if at_boundary {
+                        marked |= mark_cache_break(&mut value);
+                    }
+                    result.push(value);
                 }
                 ChatMessage::Assistant {
                     content,
@@ -207,6 +266,7 @@ impl AnthropicProtocol {
                     thinking_signature,
                     tool_calls,
                 } => {
+                    leading = false;
                     let mut blocks = Vec::new();
 
                     // Replay the prior thinking: without it every turn is
@@ -249,10 +309,14 @@ impl AnthropicProtocol {
                     }
 
                     if !blocks.is_empty() {
-                        result.push(serde_json::json!({
+                        let mut value = serde_json::json!({
                             "role": "assistant",
                             "content": blocks
-                        }));
+                        });
+                        if at_boundary {
+                            marked |= mark_cache_break(&mut value);
+                        }
+                        result.push(value);
                     }
                 }
                 ChatMessage::Tool {
@@ -261,6 +325,7 @@ impl AnthropicProtocol {
                     images,
                     ..
                 } => {
+                    leading = false;
                     // A tool_result's content may be a block list, so the
                     // pictures a tool handed back travel beside its words —
                     // the model looks at them in the same turn as the result.
@@ -276,14 +341,18 @@ impl AnthropicProtocol {
                         }
                         serde_json::Value::Array(blocks)
                     };
-                    result.push(serde_json::json!({
+                    let mut value = serde_json::json!({
                         "role": "user",
                         "content": [{
                             "type": "tool_result",
                             "tool_use_id": tool_call_id,
                             "content": body
                         }]
-                    }));
+                    });
+                    if at_boundary {
+                        marked |= mark_cache_break(&mut value);
+                    }
+                    result.push(value);
                 }
                 ChatMessage::Custom { .. } => {
                     // Custom messages are metadata-only, not forwarded to LLM
@@ -319,7 +388,7 @@ impl AnthropicProtocol {
             merged.push(msg);
         }
 
-        (system_prompt, merged)
+        (system_prompt, merged, marked)
     }
 
     /// Convert OpenAI-style tools to Anthropic tool format.

@@ -874,7 +874,8 @@ fn build_request_marks_the_cache_through_message() {
         ChatMessage::assistant("answer"),
         ChatMessage::user("second"),
     ])
-    .with_cache_through(2);
+    // `cache_through` is an original-message index: 3 is the trailing user.
+    .with_cache_through(3);
     let raw = proto.build_request(&req, CallMode::Once).unwrap();
 
     let msgs = raw.body["messages"].as_array().unwrap();
@@ -945,13 +946,14 @@ mod proptest_tests {
             messages in prop::collection::vec(arb_chat_message(), 0..20)
         ) {
             let (_, out) = AnthropicProtocol::convert_messages(&messages);
-            // System messages extracted → output ≤ non-system count
-            let non_system_count = messages.iter()
-                .filter(|m| !matches!(m, ChatMessage::System { .. }))
+            // Leading Systems fold into the top-level system; a mid-conversation
+            // System is rendered in place, so it can add an output message.
+            // Either way Custom messages are dropped and merges can only shrink.
+            let wire_count = messages.iter()
                 .filter(|m| !matches!(m, ChatMessage::Custom { .. }))
                 .count();
-            assert!(out.len() <= non_system_count,
-                "output {} > non-system input {}", out.len(), non_system_count);
+            assert!(out.len() <= wire_count,
+                "output {} > wire input {}", out.len(), wire_count);
         }
 
         #[test]
