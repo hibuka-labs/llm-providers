@@ -638,7 +638,25 @@ fn build_request_reasoning_xhigh() {
         ..Default::default()
     });
     let raw = proto.build_request(&req, CallMode::Once).unwrap();
-    assert_eq!(raw.body["reasoning_effort"], "high");
+    assert_eq!(raw.body["reasoning_effort"], "xhigh");
+}
+
+#[test]
+fn build_request_reasoning_max() {
+    let profile = ModelProfile {
+        protocol: Protocol::OpenAi,
+        provider_name: "deepseek",
+        capabilities: Capabilities::default(),
+        reasoning_mode: ReasoningMode::Effort,
+        supported_extra_params: &["reasoning_effort"],
+    };
+    let proto = make_protocol().with_model_profile(profile);
+    let req = ChatRequest::new(vec![ChatMessage::user("hi")]).with_reasoning(ReasoningConfig {
+        effort: Some(ReasoningEffort::Max),
+        ..Default::default()
+    });
+    let raw = proto.build_request(&req, CallMode::Once).unwrap();
+    assert_eq!(raw.body["reasoning_effort"], "max");
 }
 
 // ── convert_messages: images ──

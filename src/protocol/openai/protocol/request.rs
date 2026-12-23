@@ -110,7 +110,8 @@ impl OpenAiProtocol {
                     // ReasoningEffort::None is filtered out by to_spec(),
                     // so ReasoningSpec::Effort(None) never reaches here.
                     llm_trait::ReasoningEffort::None => unreachable!(),
-                    llm_trait::ReasoningEffort::XHigh => "high",
+                    llm_trait::ReasoningEffort::XHigh => "xhigh",
+                    llm_trait::ReasoningEffort::Max => "max",
                 };
                 body["reasoning_effort"] = Value::String(effort_str.to_string());
             }
