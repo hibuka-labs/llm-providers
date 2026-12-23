@@ -942,6 +942,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "llm-trait"
+version = "0.3.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0394066e7422229f4b62efc9b9e24463a3adec3bc2fd871936b15b5869932474"
+dependencies = [
+ "async-trait",
+ "bytes",
+ "futures-core",
+ "futures-util",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "thiserror",
+ "tracing",
+]
+
+[[package]]
 name = "llm-unified"
 version = "0.3.3"
 dependencies = [
@@ -950,7 +967,7 @@ dependencies = [
  "eventsource-stream",
  "futures-core",
  "futures-util",
- "llm-trait",
+ "llm-trait 0.3.1 (registry+https://github.com/rust-lang/crates.io-index)",
  "proptest",
  "rand",
  "reqwest",
@@ -966,7 +983,7 @@ name = "llm-unified-fuzz"
 version = "0.0.0"
 dependencies = [
  "libfuzzer-sys",
- "llm-trait",
+ "llm-trait 0.3.1",
  "llm-unified",
  "serde_json",
 ]
