@@ -507,6 +507,7 @@ mod tests {
                 total_tokens: Some(150),
                 reasoning_tokens: None,
                 cache_read_tokens: None,
+                cache_creation_tokens: None,
             })),
             Ok(StreamChunk::Stop {
                 finish_reason: Some("stop".into()),
@@ -553,6 +554,7 @@ mod tests {
                 total_tokens: None,
                 reasoning_tokens: None,
                 cache_read_tokens: None,
+                cache_creation_tokens: None,
             })),
             Ok(StreamChunk::Text("ok".into())),
             Ok(StreamChunk::Usage(UsageInfo {
@@ -561,6 +563,7 @@ mod tests {
                 total_tokens: None,
                 reasoning_tokens: None,
                 cache_read_tokens: None,
+                cache_creation_tokens: None,
             })),
             Ok(StreamChunk::Stop {
                 finish_reason: Some("end_turn".into()),

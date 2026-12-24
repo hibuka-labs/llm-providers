@@ -202,7 +202,7 @@ impl AnthropicProtocol {
     /// ahead of the whole conversation and invalidates every cached turn.
     /// Later `System` messages are rendered in place as a user text block
     /// instead, so appends stay append-only.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "fuzzing"))]
     pub(super) fn convert_messages(messages: &[ChatMessage]) -> (Option<String>, Vec<Value>) {
         let (system, merged, _) = Self::convert_messages_with_breakpoint(messages, None);
         (system, merged)
