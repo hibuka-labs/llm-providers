@@ -943,7 +943,7 @@ dependencies = [
 
 [[package]]
 name = "llm-unified"
-version = "0.3.3"
+version = "0.3.4"
 dependencies = [
  "async-trait",
  "clap",
