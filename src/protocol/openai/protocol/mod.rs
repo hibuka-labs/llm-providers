@@ -11,6 +11,9 @@ mod stream;
 #[cfg(test)]
 mod tests;
 
+#[cfg(test)]
+mod tests_usage;
+
 use std::collections::HashMap;
 
 use async_trait::async_trait;

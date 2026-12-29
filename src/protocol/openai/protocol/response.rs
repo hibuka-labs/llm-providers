@@ -37,7 +37,11 @@ pub(super) fn usage_from_json(u: &Value) -> UsageInfo {
             .and_then(|d| d.get("cached_tokens"))
             .and_then(|t| t.as_u64())
             .map(|n| n as u32)
-            .or_else(|| num(u, "cache_read_tokens")),
+            .or_else(|| num(u, "cache_read_tokens"))
+            // DeepSeek's native spelling (and some OpenRouter providers).
+            // `prompt_cache_miss_tokens` is uncached input, not a cache write,
+            // so it maps to nothing here.
+            .or_else(|| num(u, "prompt_cache_hit_tokens")),
         // OpenAI's implicit cache has no write counter.
         cache_creation_tokens: None,
     }
@@ -52,6 +56,45 @@ fn num(u: &Value, canonical: &str) -> Option<u32> {
         .find(|(_, target)| *target == canonical)
         .and_then(|(alias, _)| u.get(*alias).and_then(|t| t.as_u64()));
     direct.or(aliased).map(|n| n as u32)
+}
+
+/// The reasoning of one message or stream delta, whichever spelling the
+/// dialect carries: DeepSeek's `reasoning_content`, OpenRouter's `reasoning`
+/// string, or OpenRouter's `reasoning_details` parts — in that precedence.
+/// The non-empty guard is kept per spelling: an empty one never shadows a
+/// populated lower-precedence spelling.
+pub(super) fn reasoning_from(value: &Value) -> Option<String> {
+    if let Some(s) = value.get("reasoning_content").and_then(|r| r.as_str())
+        && !s.is_empty()
+    {
+        return Some(s.to_string());
+    }
+    if let Some(s) = value.get("reasoning").and_then(|r| r.as_str())
+        && !s.is_empty()
+    {
+        return Some(s.to_string());
+    }
+    reasoning_details_text(value)
+}
+
+/// `reasoning_details` joined from its text parts (a bare string part, or an
+/// object's `text` field — encrypted parts carry no text). The parts are
+/// fragments of one stream, so they concatenate without a separator.
+fn reasoning_details_text(value: &Value) -> Option<String> {
+    let joined: String = value
+        .get("reasoning_details")?
+        .as_array()?
+        .iter()
+        .filter_map(|part| {
+            part.as_str()
+                .or_else(|| part.get("text").and_then(|t| t.as_str()))
+        })
+        .collect();
+    if joined.is_empty() {
+        None
+    } else {
+        Some(joined)
+    }
 }
 
 impl OpenAiProtocol {
@@ -88,12 +131,8 @@ impl OpenAiProtocol {
             .unwrap_or("")
             .to_string();
 
-        // Extract reasoning_content (for o1/o3-style and DeepSeek models)
-        let reasoning_content = message
-            .get("reasoning_content")
-            .and_then(|r| r.as_str())
-            .filter(|s| !s.is_empty())
-            .map(|s| s.to_string());
+        // Extract reasoning (for o1/o3-style, DeepSeek and OpenRouter models)
+        let reasoning_content = reasoning_from(message);
 
         let tool_calls = message
             .get("tool_calls")

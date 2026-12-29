@@ -3,6 +3,7 @@ use serde_json::Value;
 use llm_trait::StreamChunk;
 
 use super::OpenAiProtocol;
+use super::response::reasoning_from;
 
 impl OpenAiProtocol {
     /// Convert a single OpenAI SSE delta to StreamChunk(s).
@@ -15,10 +16,8 @@ impl OpenAiProtocol {
             chunks.push(StreamChunk::Text(content.to_string()));
         }
 
-        if let Some(reasoning) = delta.get("reasoning_content").and_then(|r| r.as_str())
-            && !reasoning.is_empty()
-        {
-            chunks.push(StreamChunk::Thought(reasoning.to_string()));
+        if let Some(reasoning) = reasoning_from(delta) {
+            chunks.push(StreamChunk::Thought(reasoning));
         }
 
         if let Some(tool_calls) = delta.get("tool_calls").and_then(|tc| tc.as_array()) {

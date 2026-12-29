@@ -122,6 +122,89 @@ fn parse_response_without_reasoning_content() {
     assert!(resp.reasoning_content.is_none());
 }
 
+// ── Non-streaming reasoning extraction: OpenRouter spellings ──
+
+#[test]
+fn parse_response_with_openrouter_reasoning_string() {
+    let body = serde_json::json!({
+        "id": "chatcmpl-1",
+        "choices": [{
+            "index": 0,
+            "message": {"role": "assistant", "content": "42.", "reasoning": "step by step"},
+            "finish_reason": "stop"
+        }]
+    });
+    let resp = OpenAiProtocol::parse_openai_response(serde_json::to_vec(&body).unwrap().as_slice())
+        .unwrap();
+    assert_eq!(resp.reasoning_content.as_deref(), Some("step by step"));
+}
+
+#[test]
+fn parse_response_joins_openrouter_reasoning_details_text_parts() {
+    let body = serde_json::json!({
+        "id": "chatcmpl-1",
+        "choices": [{
+            "index": 0,
+            "message": {
+                "role": "assistant",
+                "content": "42.",
+                "reasoning_details": [
+                    {"type": "reasoning.text", "text": "first "},
+                    {"type": "reasoning.encrypted", "data": "ciphertext"},
+                    {"type": "reasoning.text", "text": "second"}
+                ]
+            },
+            "finish_reason": "stop"
+        }]
+    });
+    let resp = OpenAiProtocol::parse_openai_response(serde_json::to_vec(&body).unwrap().as_slice())
+        .unwrap();
+    // Text parts are fragments of one stream — concatenated as-is — and
+    // encrypted parts carry no text to contribute.
+    assert_eq!(resp.reasoning_content.as_deref(), Some("first second"));
+}
+
+#[test]
+fn parse_response_reasoning_spelling_precedence() {
+    let body = serde_json::json!({
+        "id": "chatcmpl-1",
+        "choices": [{
+            "index": 0,
+            "message": {
+                "role": "assistant",
+                "content": "42.",
+                "reasoning_content": "native wins",
+                "reasoning": "router string",
+                "reasoning_details": [{"type": "reasoning.text", "text": "details"}]
+            },
+            "finish_reason": "stop"
+        }]
+    });
+    let resp = OpenAiProtocol::parse_openai_response(serde_json::to_vec(&body).unwrap().as_slice())
+        .unwrap();
+    assert_eq!(resp.reasoning_content.as_deref(), Some("native wins"));
+}
+
+#[test]
+fn parse_response_empty_reasoning_spelling_does_not_shadow_the_next() {
+    let body = serde_json::json!({
+        "id": "chatcmpl-1",
+        "choices": [{
+            "index": 0,
+            "message": {
+                "role": "assistant",
+                "content": "42.",
+                "reasoning_content": "",
+                "reasoning": "populated"
+            },
+            "finish_reason": "stop"
+        }]
+    });
+    let resp = OpenAiProtocol::parse_openai_response(serde_json::to_vec(&body).unwrap().as_slice())
+        .unwrap();
+    assert_eq!(resp.reasoning_content.as_deref(), Some("populated"));
+}
+
 // ── convert_messages ──
 
 #[test]
@@ -345,6 +428,38 @@ fn convert_delta_reasoning_content() {
     let chunks = OpenAiProtocol::convert_delta(&delta, 0);
     assert_eq!(chunks.len(), 1);
     assert!(matches!(&chunks[0], StreamChunk::Thought(t) if t == "thinking..."));
+}
+
+#[test]
+fn convert_delta_openrouter_reasoning_string() {
+    let delta = serde_json::json!({"reasoning": "thinking..."});
+    let chunks = OpenAiProtocol::convert_delta(&delta, 0);
+    assert_eq!(chunks.len(), 1);
+    assert!(matches!(&chunks[0], StreamChunk::Thought(t) if t == "thinking..."));
+}
+
+#[test]
+fn convert_delta_joins_openrouter_reasoning_details_text_parts() {
+    let delta = serde_json::json!({"reasoning_details": [
+        {"type": "reasoning.text", "text": "a"},
+        {"type": "reasoning.encrypted", "data": "ciphertext"},
+        {"type": "reasoning.text", "text": "b"}
+    ]});
+    let chunks = OpenAiProtocol::convert_delta(&delta, 0);
+    assert_eq!(chunks.len(), 1);
+    assert!(matches!(&chunks[0], StreamChunk::Thought(t) if t == "ab"));
+}
+
+#[test]
+fn convert_delta_reasoning_spelling_precedence() {
+    let delta = serde_json::json!({
+        "reasoning_content": "native wins",
+        "reasoning": "router string",
+        "reasoning_details": [{"type": "reasoning.text", "text": "details"}]
+    });
+    let chunks = OpenAiProtocol::convert_delta(&delta, 0);
+    assert_eq!(chunks.len(), 1);
+    assert!(matches!(&chunks[0], StreamChunk::Thought(t) if t == "native wins"));
 }
 
 // ── info ──
@@ -657,6 +772,33 @@ fn build_request_reasoning_max() {
     });
     let raw = proto.build_request(&req, CallMode::Once).unwrap();
     assert_eq!(raw.body["reasoning_effort"], "max");
+}
+
+/// protects=the effort control on a vendor-prefixed OpenRouter ID: the
+/// registry must not drop `deepseek/deepseek-v4.1-flash` to the default
+/// profile, whose `reasoning_mode: None` sends no effort at all;
+/// fails_when=the request body carries no effort control for it.
+#[test]
+fn openrouter_deepseek_id_carries_the_effort_control() {
+    let profile = crate::model_registry::ModelRegistry::builtin().lookup(
+        "deepseek/deepseek-v4.1-flash",
+        Some("https://openrouter.ai/api/v1"),
+        None,
+    );
+    let proto = OpenAiProtocol::new(
+        "sk-test",
+        "deepseek/deepseek-v4.1-flash",
+        Some("https://openrouter.ai/api/v1"),
+    )
+    .with_model_profile(profile);
+    let req = ChatRequest::new(vec![ChatMessage::user("hi")]).with_reasoning(ReasoningConfig {
+        effort: Some(ReasoningEffort::High),
+        ..Default::default()
+    });
+    let raw = proto.build_request(&req, CallMode::Once).unwrap();
+    // Dialect decision: keep the OpenAI-style `reasoning_effort` key —
+    // OpenRouter's parameters reference lists it as an accepted enum.
+    assert_eq!(raw.body["reasoning_effort"], "high");
 }
 
 // ── convert_messages: images ──
