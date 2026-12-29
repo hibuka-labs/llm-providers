@@ -162,13 +162,26 @@ impl ModelRegistry {
     }
 
     /// Infer brand from model name using brand_prefixes.
+    ///
+    /// OpenRouter-style IDs are vendor-prefixed (`deepseek/deepseek-v4.1-flash`)
+    /// and never start with a brand prefix, so an ID containing `/` also
+    /// matches the segment after the last one. IDs without `/` match exactly
+    /// as before.
     fn infer_brand(&self, model: &str) -> Option<&str> {
-        for (prefix, brand) in &self.brand_prefixes {
-            if model.starts_with(*prefix) {
-                return Some(brand);
-            }
+        if let Some(brand) = self.match_brand_prefixes(model) {
+            return Some(brand);
         }
-        None
+        model
+            .rsplit_once('/')
+            .and_then(|(_, tail)| self.match_brand_prefixes(tail))
+    }
+
+    /// First brand prefix table entry that the name starts with.
+    fn match_brand_prefixes(&self, name: &str) -> Option<&str> {
+        self.brand_prefixes
+            .iter()
+            .find(|(prefix, _)| name.starts_with(*prefix))
+            .map(|(_, brand)| *brand)
     }
 
     /// Infer protocol from URL.
@@ -293,6 +306,55 @@ mod tests {
         // deepseek-xxx not registered, falls back to deepseek@openai
         let profile = registry.lookup("deepseek-xxx", Some("https://api.deepseek.com/v1"), None);
         assert_eq!(profile.provider_name, "deepseek");
+    }
+
+    // ── OpenRouter-style vendor-prefixed model IDs ──
+
+    /// protects=brand inference on vendor-prefixed IDs like
+    /// `deepseek/deepseek-v4.1-flash`: the segment after the last `/` is
+    /// matched against the brand prefix table too; fails_when=the ID resolves
+    /// to no brand, or an ID without `/` starts matching differently.
+    #[test]
+    fn infer_brand_matches_the_segment_after_the_last_slash() {
+        let registry = ModelRegistry::builtin();
+        assert_eq!(
+            registry.infer_brand("deepseek/deepseek-v4.1-flash"),
+            Some("deepseek")
+        );
+        assert_eq!(registry.infer_brand("openai/gpt-5.2"), Some("gpt"));
+        assert_eq!(
+            registry.infer_brand("anthropic/claude-sonnet-4"),
+            Some("claude")
+        );
+        // IDs without '/' match exactly as before.
+        assert_eq!(registry.infer_brand("deepseek-chat"), Some("deepseek"));
+        // A vendor segment alone decides nothing — the tail must match.
+        assert_eq!(registry.infer_brand("vendor/unknown-model"), None);
+    }
+
+    #[test]
+    fn lookup_openrouter_deepseek_id_resolves_the_brand_profile() {
+        let registry = ModelRegistry::builtin();
+        let profile = registry.lookup(
+            "deepseek/deepseek-v4.1-flash",
+            Some("https://openrouter.ai/api/v1"),
+            None,
+        );
+        assert_eq!(profile.provider_name, "deepseek");
+        assert_eq!(profile.reasoning_mode, ReasoningMode::Effort);
+        assert!(profile.capabilities.supports_thinking);
+    }
+
+    #[test]
+    fn lookup_openrouter_unknown_vendor_keeps_the_default_profile() {
+        let registry = ModelRegistry::builtin();
+        let profile = registry.lookup(
+            "vendor/unknown-model",
+            Some("https://openrouter.ai/api/v1"),
+            None,
+        );
+        assert_eq!(profile.provider_name, "openai");
+        assert_eq!(profile.reasoning_mode, ReasoningMode::None);
     }
 
     #[test]
