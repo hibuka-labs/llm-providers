@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.4] - 2026-12-29
+
+### Fixed
+- OpenRouter dialect: reasoning output is no longer silently dropped — `reasoning`
+  (string) and `reasoning_details` (parts array) are parsed alongside DeepSeek's
+  `reasoning_content` in both the streaming and non-streaming paths.
+- OpenRouter vendor-prefixed model IDs (`vendor/model`) infer their brand from the
+  segment after the last `/`, so `deepseek/deepseek-v4.1-flash` resolves to the
+  deepseek profile (reasoning effort, thinking flags, output ceiling) instead of
+  the capability-blind default.
+- Usage accounting recognizes DeepSeek's `prompt_cache_hit_tokens` as a fallback
+  for cache-read tokens.
+
 ## [0.3.2] - 2026-12-04
 
 ### Added
